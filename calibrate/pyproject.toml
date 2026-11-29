@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "calibrate"
+version = "0.1.0"
+description = "CALIBRATE adapter: domain records, digesting, scoring, projections over Convergence."
+requires-python = ">=3.10"
+dependencies = [
+    "convergence==0.1.0",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+packages = ["calibrate"]
