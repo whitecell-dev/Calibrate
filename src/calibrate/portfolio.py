@@ -11,14 +11,7 @@ from pathlib import Path
 
 from .canonical import verify_digest
 from .scoring import brier
-
-
-DIRECTORY_BY_TYPE = {
-    "decision": "decisions",
-    "sweep": "sweeps",
-    "evidence": "evidence",
-    "resolution": "resolutions",
-}
+from .storage import DIRECTORY_BY_TYPE, atomic_write_text
 
 
 def _load_sealed_records(records_dir: str, record_type: str) -> list[dict]:
@@ -94,6 +87,5 @@ def rebuild_projections(authority, records_dir: str = "records", output_path: st
         "operators": performance,
     }
     out_path = Path(output_path)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(output, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    atomic_write_text(out_path, json.dumps(output, indent=2, sort_keys=True) + "\n")
     return output

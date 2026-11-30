@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import MappingProxyType
 
 from .records import make_decision_record, make_resolution_record, seal
 
 
-def load_decision_json(path) -> dict:
+def load_decision_json(path) -> MappingProxyType:
     """Load a decision record from a JSON fixture file and seal it."""
     record = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(record, dict):
@@ -48,7 +49,7 @@ def _parse_markdown(text: str) -> dict:
     return fields
 
 
-def load_decision_markdown(path) -> dict:
+def load_decision_markdown(path) -> MappingProxyType:
     """Load a decision record from a Markdown fixture file and seal it."""
     fields = _parse_markdown(Path(path).read_text(encoding="utf-8"))
     return seal(
@@ -63,7 +64,7 @@ def load_decision_markdown(path) -> dict:
     )
 
 
-def load_manifold_fixture(path) -> dict:
+def load_manifold_fixture(path) -> MappingProxyType:
     """Read-only public market/resolution fixture -> resolution record.
 
     No trading, no execute path, no live API. The fixture is public reference

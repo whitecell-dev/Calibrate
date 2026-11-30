@@ -137,6 +137,21 @@ Convergence evidence references use:
 artifact:<record_id>:sha3-256:<hex>
 ```
 
+### Numeric representation
+
+Probabilities and other numeric fields are serialized as JSON numbers using Python's
+`float` representation:
+
+- Booleans are rejected (a boolean is not a probability).
+- Decision probabilities are range-checked to `[0, 1]`.
+- `NaN` and `±Infinity` are rejected by the canonical serializer
+  (`allow_nan=False`), so they can never be persisted.
+- Canonical bytes preserve numeric semantics: `0.78` round-trips as `b"0.78"`,
+  and scoring uses the committed float value directly.
+
+This keeps the numeric representation deterministic and avoids silent precision
+surprises across serialization boundaries.
+
 Committed records are not edited in place. Corrections create new canonical versions and corresponding Convergence claim versions.
 
 ### 2. Authority integrity

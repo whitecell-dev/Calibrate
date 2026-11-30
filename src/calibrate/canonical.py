@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import hashlib
 import json
 
@@ -33,9 +34,9 @@ def evidence_ref(record_id: str, digest_hex_value: str) -> str:
     return f"artifact:{record_id}:sha3-256:{digest_hex_value}"
 
 
-def verify_digest(record: dict) -> bool:
+def verify_digest(record: Mapping | dict) -> bool:
     """True if the record's stored digest matches a recomputed digest."""
-    if not isinstance(record, dict) or "digest" not in record:
+    if not isinstance(record, Mapping) or "digest" not in record:
         return False
     return record["digest"] == digest_of(record)
 

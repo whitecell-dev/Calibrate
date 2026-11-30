@@ -29,7 +29,7 @@ def _write_record(base: Path, record_type: str, record: dict) -> None:
     directory = {"decision": "decisions", "resolution": "resolutions"}[record_type]
     path = base / directory / record["id"] / f"v{record['version']}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(record), encoding="utf-8")
+    path.write_text(json.dumps(dict(record)), encoding="utf-8")
 
 
 class TestPortfolioHardening(unittest.TestCase):
