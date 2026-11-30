@@ -17,6 +17,14 @@ from .records import (
     seal,
     validate_record,
 )
+from .ingestion import (
+    ingest_trace_fixture,
+    load_decision_json,
+    load_decision_markdown,
+    load_manifold_fixture,
+    load_trace_fixture,
+    normalize_trace,
+)
 
 __all__ = [
     "CalibrateAuthority",
@@ -33,4 +41,10 @@ __all__ = [
     "make_sweep_record",
     "seal",
     "validate_record",
+    "ingest_trace_fixture",
+    "load_decision_json",
+    "load_decision_markdown",
+    "load_manifold_fixture",
+    "load_trace_fixture",
+    "normalize_trace",
 ]

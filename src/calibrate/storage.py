@@ -33,6 +33,63 @@ RECORD_TYPES = frozenset(DIRECTORY_BY_TYPE)
 
 RECORD_PATH_TEMPLATE = "{record_id}/v{version}.json"
 
+TRACE_ARTIFACT_DIR_PREFIX = "trace."
+
+
+def trace_artifact_path(
+    records_dir: str | Path,
+    trace_id: str,
+    version: int,
+) -> Path:
+    """Return the on-disk path for an imported trace artifact.
+
+    Trace artifacts are imported external data, not CALIBRATE canonical records,
+    so they live under a ``trace.<trace_id>`` directory inside ``records/evidence/``
+    that cannot collide with evidence record ids (which use the
+    ``calibrate.evidence.<name>`` prefix).
+    """
+    return record_dir(records_dir, "evidence") / f"{TRACE_ARTIFACT_DIR_PREFIX}{trace_id}/v{version}.json"
+
+
+def write_trace_artifact(
+    records_dir: str | Path,
+    trace_id: str,
+    version: int,
+    payload: MappingProxyType | dict,
+) -> Path:
+    """Atomically persist a trace artifact as canonical JSON.
+
+    Returns the written path. Uses :func:`atomic_write_text` so a torn write
+    never leaves a partially-visible artifact.
+    """
+    path = trace_artifact_path(records_dir, trace_id, version)
+    text = (
+        json.dumps(
+            dict(payload),
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        )
+        + "\n"
+    )
+    atomic_write_text(path, text)
+    return path
+
+
+def read_trace_artifact(
+    records_dir: str | Path, trace_id: str, version: int
+) -> dict | None:
+    """Load a trace artifact by trace id and version.
+
+    Returns ``None`` if the file is missing, unreadable, or invalid JSON
+    (fail-closed: a corrupted artifact is not returned as valid).
+    """
+    path = trace_artifact_path(records_dir, trace_id, version)
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
 
 def record_dir(records_dir: str | Path, record_type: str) -> Path:
     """Return the directory for a record type, validating the type first."""
