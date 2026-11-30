@@ -10,7 +10,7 @@ from convergence.claims import (
     ensure_layout,
 )
 
-from .canonical import digest_hex, evidence_ref, verify_digest
+from .canonical import digest_hex, evidence_ref, verify_digest, verify_integrity
 
 
 AUTHORITATIVE_STATES = {"AUTHORIZED", "ACTIVE"}
@@ -136,19 +136,35 @@ class CalibrateAuthority:
 
     # -- digest anchor verification --------------------------------------
 
-    def verify_anchor(self, record: dict) -> bool:
-        """True if the record's digest matches the pinned Convergence evidence ref
-        and the claim currently holds authority (AUTHORIZED or ACTIVE)."""
-        if not verify_digest(record):
+    def verify_integrity(self, record: dict) -> bool:
+        """Record integrity: digest valid and the digest is pinned in the
+        corresponding Convergence claim's evidence_refs.
+
+        Does NOT check whether the claim is currently ACTIVE or AUTHORIZED.
+        A challenged or superseded record can remain historically intact while
+        failing current-authority verification.
+        """
+        if not verify_integrity(record):
             return False
         claim = self.claim_for(record["id"], record["version"])
         if claim is None:
             return False
-        if claim.get("state") not in AUTHORITATIVE_STATES:
-            return False
         digest_value = digest_hex(record)
         expected_ref = evidence_ref(record["id"], digest_value)
         return expected_ref in claim.get("evidence_refs", [])
+
+    def verify_anchor(self, record: dict) -> bool:
+        """True if the record's integrity holds AND the claim currently holds
+        authority (AUTHORIZED or ACTIVE).
+
+        Composes record-integrity verification with the current Convergence
+        authority state. Authority state is read fresh from Convergence on
+        every call; nothing is cached locally.
+        """
+        if not self.verify_integrity(record):
+            return False
+        claim = self.claim_for(record["id"], record["version"])
+        return claim.get("state") in AUTHORITATIVE_STATES
 
 
 def verify_anchor(store: AuthorityStore, record: dict) -> bool:

@@ -38,3 +38,13 @@ def verify_digest(record: dict) -> bool:
     if not isinstance(record, dict) or "digest" not in record:
         return False
     return record["digest"] == digest_of(record)
+
+
+def verify_integrity(record: dict) -> bool:
+    """Record integrity: the stored digest matches the recomputed digest.
+
+    Pure record-integrity check: no Convergence involvement and no
+    authority-state check. A challenged or superseded record can still pass
+    integrity while failing current-authority verification.
+    """
+    return verify_digest(record)

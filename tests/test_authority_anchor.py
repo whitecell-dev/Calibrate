@@ -16,7 +16,7 @@ import unittest
 from pathlib import Path
 
 from calibrate.authority import CalibrateAuthority
-from calibrate.canonical import digest_hex, evidence_ref
+from calibrate.canonical import digest_hex, evidence_ref, verify_digest
 from calibrate.records import make_decision_record, seal
 
 
@@ -94,6 +94,165 @@ class TestAuthorityAnchor(unittest.TestCase):
         mutated["probability"] = 0.99
         self.assertFalse(self.auth.verify_anchor(mutated))
 
+    # -- separated integrity vs authority ---------------------------------
+
+    def test_active_claim_integrity_and_authority_pass(self):
+        sealed = self._build_record()
+        self.auth.commit_decision(sealed, actor="alice", timestamp="2026-01-01T00:00:00Z")
+        self.assertTrue(self.auth.verify_integrity(sealed))
+        self.assertTrue(self.auth.verify_anchor(sealed))
+
+    def test_authorized_claim_integrity_and_authority_pass(self):
+        sealed = self._build_record()
+        self.auth.store.record_rule(
+            {
+                "id": sealed["id"],
+                "version": sealed["version"],
+                "scope": {"domain": "calibrate", "record_type": "decision"},
+                "claim": "authorized forecast",
+                "evidence_refs": [evidence_ref(sealed["id"], digest_hex(sealed))],
+            }
+        )
+        self.auth.store.transition(
+            {
+                "event": "AUTHORIZED",
+                "id": sealed["id"],
+                "version": sealed["version"],
+                "approval_ref": sealed["id"],
+                "actor": "alice",
+                "timestamp": "2026-01-01T00:00:00Z",
+            }
+        )
+        self.assertEqual(self.auth.state(sealed["id"], 1), "AUTHORIZED")
+        self.assertTrue(self.auth.verify_integrity(sealed))
+        self.assertTrue(self.auth.verify_anchor(sealed))
+
+    def test_challenged_claim_integrity_passes_authority_fails(self):
+        sealed = self._build_record()
+        self.auth.commit_decision(sealed, actor="alice", timestamp="2026-01-01T00:00:00Z")
+        counterevidence = evidence_ref("calibrate.evidence.counter-1", "00" * 32)
+        self.auth.challenge(
+            sealed["id"],
+            1,
+            counterevidence_ref=counterevidence,
+            actor="bob",
+            timestamp="2026-01-02T00:00:00Z",
+        )
+        self.assertEqual(self.auth.state(sealed["id"], 1), "SUSPECT")
+        # Historical integrity survives the challenge.
+        self.assertTrue(self.auth.verify_integrity(sealed))
+        # Current authority no longer holds.
+        self.assertFalse(self.auth.verify_anchor(sealed))
+        # Applicability resolution excludes the challenged decision.
+        active = self.auth.active_decisions()
+        self.assertEqual(
+            [r for r in active if r["id"] == sealed["id"]],
+            [],
+        )
+
+    def test_superseded_claim_integrity_passes_authority_fails(self):
+        sealed = self._build_record()
+        self.auth.commit_decision(sealed, actor="alice", timestamp="2026-01-01T00:00:00Z")
+        # Convergence requires the successor claim version to exist before v1
+        # can be SUPERSEDED.
+        v2 = dict(sealed)
+        v2["version"] = 2
+        self.auth.store.record_rule(
+            {
+                "id": v2["id"],
+                "version": v2["version"],
+                "scope": {"domain": "calibrate", "record_type": "decision"},
+                "claim": "superseding forecast v2",
+                "evidence_refs": [evidence_ref(v2["id"], digest_hex(v2))],
+            }
+        )
+        self.auth.store.transition(
+            {
+                "event": "SUPERSEDED",
+                "id": sealed["id"],
+                "version": sealed["version"],
+                "superseded_by": 2,
+                "approval_ref": sealed["id"],
+                "actor": "alice",
+                "timestamp": "2026-01-05T00:00:00Z",
+            }
+        )
+        self.assertEqual(self.auth.state(sealed["id"], 1), "SUPERSEDED")
+        self.assertTrue(self.auth.verify_integrity(sealed))
+        self.assertFalse(self.auth.verify_anchor(sealed))
+
+    def test_digest_mismatch_integrity_and_authority_fail(self):
+        sealed = self._build_record()
+        self.auth.commit_decision(sealed, actor="alice", timestamp="2026-01-01T00:00:00Z")
+        mutated = dict(sealed)
+        mutated["probability"] = 0.99
+        self.assertFalse(self.auth.verify_integrity(mutated))
+        self.assertFalse(self.auth.verify_anchor(mutated))
+
+    def test_missing_claim_integrity_and_authority_fail(self):
+        sealed = self._build_record()
+        # Sealed record is valid in isolation but has no Convergence claim.
+        self.assertTrue(verify_digest(sealed))
+        self.assertFalse(self.auth.verify_integrity(sealed))
+        self.assertFalse(self.auth.verify_anchor(sealed))
+
+    def test_authority_changes_after_prior_successful_check(self):
+        sealed = self._build_record()
+        self.auth.commit_decision(sealed, actor="alice", timestamp="2026-01-01T00:00:00Z")
+        self.assertTrue(self.auth.verify_anchor(sealed))
+        counterevidence = evidence_ref("calibrate.evidence.counter-1", "00" * 32)
+        self.auth.challenge(
+            sealed["id"],
+            1,
+            counterevidence_ref=counterevidence,
+            actor="bob",
+            timestamp="2026-01-02T00:00:00Z",
+        )
+        # No local cache masks the transition.
+        self.assertFalse(self.auth.verify_anchor(sealed))
+
+    def test_challenge_followed_by_resolution_restores_authority(self):
+        sealed = self._build_record()
+        self.auth.commit_decision(sealed, actor="alice", timestamp="2026-01-01T00:00:00Z")
+        counterevidence = evidence_ref("calibrate.evidence.counter-1", "00" * 32)
+        self.auth.challenge(
+            sealed["id"],
+            1,
+            counterevidence_ref=counterevidence,
+            actor="bob",
+            timestamp="2026-01-02T00:00:00Z",
+        )
+        self.assertFalse(self.auth.verify_anchor(sealed))
+        self.auth.resolve(
+            sealed["id"],
+            1,
+            actor="alice",
+            timestamp="2026-01-03T00:00:00Z",
+        )
+        self.assertEqual(self.auth.state(sealed["id"], 1), "ACTIVE")
+        self.assertTrue(self.auth.verify_anchor(sealed))
+
+    def test_applicability_exclusion_while_challenged(self):
+        sealed = self._build_record()
+        self.auth.commit_decision(sealed, actor="alice", timestamp="2026-01-01T00:00:00Z")
+        counterevidence = evidence_ref("calibrate.evidence.counter-1", "00" * 32)
+        self.auth.challenge(
+            sealed["id"],
+            1,
+            counterevidence_ref=counterevidence,
+            actor="bob",
+            timestamp="2026-01-02T00:00:00Z",
+        )
+        active = self.auth.active_decisions()
+        self.assertEqual(
+            [r for r in active if r["id"] == sealed["id"]],
+            [],
+            "challenged decision must be excluded from applicability resolution",
+        )
+        # Integrity is unaffected by applicability exclusion.
+        self.assertTrue(self.auth.verify_integrity(sealed))
+
 
 if __name__ == "__main__":
     unittest.main()
+
